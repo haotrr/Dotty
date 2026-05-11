@@ -70,7 +70,13 @@ func (h *CardHandler) Patch(w http.ResponseWriter, r *http.Request) {
 		errResp(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if err := db.PatchCard(h.DB, cardID, boardID, req.X, req.Y, req.W, req.H, req.SortOrder, req.LinkedBoardID, req.Extra); err != nil {
+	if err := db.PatchCardFull(h.DB, cardID, boardID, db.PatchCardParams{
+		X: req.X, Y: req.Y, W: req.W, H: req.H,
+		SortOrder: req.SortOrder, ContainerOrder: req.ContainerOrder,
+		LinkedBoardID: req.LinkedBoardID, ParentCardID: req.ParentCardID,
+		ClearParent: req.ClearParent,
+		Extra: req.Extra,
+	}); err != nil {
 		errResp(w, http.StatusInternalServerError, "db error")
 		return
 	}

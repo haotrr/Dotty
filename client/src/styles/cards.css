@@ -704,6 +704,80 @@
 }
 .card-board:hover .board-open-hint { opacity: 1; }
 [data-theme="dark"] .board-open-hint { background: rgba(255,255,255,0.12); }
+button.board-open-hint {
+  border: none;
+  cursor: pointer;
+  font-family: inherit;
+  letter-spacing: inherit;
+}
+button.board-open-hint:hover { opacity: 1; background: rgba(0,0,0,0.1); }
+
+/* ========== COLUMN CHILDREN ========== */
+.col-children {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 10px 8px;
+  min-height: 40px;
+}
+.col-empty-hint {
+  font-size: 11px;
+  color: var(--dotty-ink-soft);
+  opacity: 0.5;
+  text-align: center;
+  padding: 8px 0;
+  font-style: italic;
+  user-select: none;
+}
+.col-drop-active { outline: 2px dashed var(--dotty-accent); outline-offset: -2px; }
+.col-child-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  background: rgba(255,255,255,0.55);
+  border: 1px solid rgba(0,0,0,0.08);
+  border-radius: 6px;
+  padding: 6px 8px;
+  font-size: 12px;
+  line-height: 1.4;
+  position: relative;
+}
+[data-theme="dark"] .col-child-card { background: rgba(255,255,255,0.06); border-color: rgba(255,255,255,0.1); }
+.col-child-content { flex: 1; min-width: 0; }
+.col-child-title {
+  font-weight: 600;
+  color: var(--dotty-ink);
+  outline: none;
+  min-height: 1em;
+}
+.col-child-title:empty::before { content: 'Title…'; color: var(--dotty-ink-soft); opacity: 0.4; }
+.col-child-body {
+  color: var(--dotty-ink-soft);
+  font-size: 11px;
+  margin-top: 2px;
+  outline: none;
+  min-height: 1em;
+}
+.col-child-body:empty::before { content: 'Notes…'; color: var(--dotty-ink-soft); opacity: 0.3; }
+.col-child-actions {
+  display: flex;
+  gap: 2px;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+.col-child-card:hover .col-child-actions { opacity: 1; }
+.col-child-btn {
+  background: none;
+  border: none;
+  cursor: pointer;
+  padding: 2px;
+  border-radius: 3px;
+  color: var(--dotty-ink-soft);
+  display: flex;
+  align-items: center;
+}
+.col-child-btn:hover { background: rgba(0,0,0,0.07); }
+.col-child-btn.danger:hover { color: #c0392b; background: rgba(192,57,43,0.08); }
 
 /* ========== CONNECTORS (SVG layer) ========== */
 .connector-layer {

@@ -16,12 +16,15 @@ import ContextMenu from '../components/modals/ContextMenu';
 import ShortcutsPanel from '../components/modals/ShortcutsPanel';
 import ShareDialog from '../components/modals/ShareDialog';
 import SettingsModal from '../components/modals/SettingsModal';
-import type { Card, Connection, Viewport, Project, Workspace, ContextMenuItem } from '../types';
+import { ToastContainer, showToast } from '../components/ui/Toast';
+import type { Card, Connection, Viewport, Project, Workspace, ContextMenuItem, BoardPathItem } from '../types';
 
 interface BoardState {
   cards: Card[];
   connections: Connection[];
   name: string;
+  parentBoardId?: string | null;
+  path?: BoardPathItem[];
 }
 
 // debounce helper
@@ -43,11 +46,9 @@ export default function BoardPage() {
 
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
   const [projects, setProjects] = useState<Project[]>([]);
-  // maps projectId → boardId (first board for that project)
-  const projectBoardMap = useRef<Record<string, string>>({});
   // tracks boards that were fetched from server (not just created locally)
   const serverLoadedBoards = useRef<Set<string>>(new Set());
-  // prevents concurrent board creation for same project
+  // prevents concurrent board listing for same project
   const pendingProjectLoad = useRef<Set<string>>(new Set());
 
   const [currentProjectId, setCurrentProjectId] = useState<string | null>(null);
@@ -110,13 +111,12 @@ export default function BoardPage() {
     try {
       const b = await boardsApi.get(boardId);
       if (b.projectId) {
-        projectBoardMap.current[b.projectId] = b.id;
         setCurrentProjectId(b.projectId);
       }
       serverLoadedBoards.current.add(boardId);
       setBoardData(prev => ({
         ...prev,
-        [boardId]: { cards: b.cards, connections: b.connections, name: b.name },
+        [boardId]: { cards: b.cards, connections: b.connections, name: b.name, parentBoardId: b.parentBoardId, path: b.path },
       }), { skipHistory: true });
       setViewports(prev => ({
         ...prev,
@@ -124,10 +124,10 @@ export default function BoardPage() {
       }));
       setCurrentBoardId(boardId);
       setSelectedIds([]); setSelectedConnId(null);
-    } catch (e) { console.error(e); }
+    } catch (e) { console.error(e); showToast('Failed to load board', 'error'); }
   }, [setBoardData]);
 
-  // ---- select project → find/create its board, populate boardsByProject ----
+  // ---- select project → load its board list, do NOT auto-navigate or auto-create ----
   const onSelectProject = useCallback(async (node: Project) => {
     if (!workspace) return;
     setCurrentProjectId(node.id);
@@ -137,36 +137,15 @@ export default function BoardPage() {
 
     try {
       const existing = await boardsApi.listByProject(workspace.id, node.id);
-      // update boards list for this project
       setBoardsByProject(prev => ({ ...prev, [node.id]: existing.map(b => ({ id: b.id, name: b.name })) }));
-
-      if (existing.length) {
-        // load the first (oldest) board, or the one we last used
-        const cached = projectBoardMap.current[node.id];
-        const target = existing.find(b => b.id === cached) ?? existing[0];
-        projectBoardMap.current[node.id] = target.id;
-        await loadBoard(target.id, node.id);
-      } else {
-        const b = await boardsApi.create(workspace.id, node.name, node.id);
-        projectBoardMap.current[node.id] = b.id;
-        serverLoadedBoards.current.add(b.id);
-        setBoardsByProject(prev => ({ ...prev, [node.id]: [{ id: b.id, name: b.name }] }));
-        setBoardData(prev => ({
-          ...prev,
-          [b.id]: { cards: [], connections: [], name: b.name },
-        }), { skipHistory: true });
-        setViewports(prev => ({ ...prev, [b.id]: { tx: 100, ty: 100, scale: 1 } }));
-        setCurrentBoardId(b.id);
-        setSelectedIds([]); setSelectedConnId(null);
-      }
+      // User must explicitly click a board to navigate — no auto-navigate or auto-create
     } catch (e) { console.error(e); }
     finally { pendingProjectLoad.current.delete(node.id); }
-  }, [workspace, loadBoard, setBoardData]);
+  }, [workspace]);
 
   // ---- switch to a specific board within a project ----
   const onSelectBoard = useCallback(async (boardId: string, projectId: string) => {
     setCurrentProjectId(projectId);
-    projectBoardMap.current[projectId] = boardId;
     await loadBoard(boardId, projectId);
   }, [loadBoard]);
 
@@ -176,7 +155,6 @@ export default function BoardPage() {
     const name = `Board ${(boardsByProject[projectId]?.length ?? 0) + 1}`;
     try {
       const b = await boardsApi.create(workspace.id, name, projectId);
-      projectBoardMap.current[projectId] = b.id;
       serverLoadedBoards.current.add(b.id);
       setBoardsByProject(prev => ({
         ...prev,
@@ -239,20 +217,11 @@ export default function BoardPage() {
             : { ...n, children: insertChild(n.children ?? []) });
         return insertChild(prev);
       });
-      // auto-create board and navigate
-      const b = await boardsApi.create(workspace.id, name, p.id);
-      projectBoardMap.current[p.id] = b.id;
-      serverLoadedBoards.current.add(b.id);
-      setBoardsByProject(prev => ({ ...prev, [p.id]: [{ id: b.id, name: b.name }] }));
-      setBoardData(prev => ({
-        ...prev,
-        [b.id]: { cards: [], connections: [], name: b.name },
-      }), { skipHistory: true });
-      setViewports(prev => ({ ...prev, [b.id]: { tx: 100, ty: 100, scale: 1 } }));
-      setCurrentBoardId(b.id);
       setCurrentProjectId(p.id);
+      setBoardsByProject(prev => ({ ...prev, [p.id]: [] }));
+      // User creates board explicitly — no auto-create
     } catch (e) { console.error(e); }
-  }, [workspace, setBoardData]);
+  }, [workspace]);
 
   // ---- new project ----
   const onNewProject = useCallback(async (name: string, emoji: string) => {
@@ -260,19 +229,11 @@ export default function BoardPage() {
     try {
       const p = await projectsApi.create(workspace.id, { name, emoji, sortOrder: Date.now() });
       setProjects(prev => [...prev, p]);
-      const b = await boardsApi.create(workspace.id, name, p.id);
-      projectBoardMap.current[p.id] = b.id;
-      serverLoadedBoards.current.add(b.id);
-      setBoardsByProject(prev => ({ ...prev, [p.id]: [{ id: b.id, name: b.name }] }));
-      setBoardData(prev => ({
-        ...prev,
-        [b.id]: { cards: [], connections: [], name: b.name },
-      }), { skipHistory: true });
-      setViewports(prev => ({ ...prev, [b.id]: { tx: 100, ty: 100, scale: 1 } }));
-      setCurrentBoardId(b.id);
       setCurrentProjectId(p.id);
+      setBoardsByProject(prev => ({ ...prev, [p.id]: [] }));
+      // User creates board explicitly — no auto-create
     } catch (e) { console.error(e); }
-  }, [workspace, setBoardData]);
+  }, [workspace]);
 
   // ---- rename project ----
   const onRenameProject = useCallback(async (node: Project, name: string, emoji: string) => {
@@ -298,8 +259,8 @@ export default function BoardPage() {
         return removeFromTree(prev);
       });
       // if the current board belongs to this project, clear it
-      const boardId = projectBoardMap.current[node.id];
-      if (boardId && boardId === currentBoardId) {
+      const projectBoards = boardsByProject[node.id] ?? [];
+      if (projectBoards.some(b => b.id === currentBoardId)) {
         setCurrentBoardId(null);
       }
     } catch (e) { console.error(e); }
@@ -388,6 +349,29 @@ export default function BoardPage() {
     } catch {}
   }, [currentBoardId, setBoardData]);
 
+  // ---- move card into/out of a column ----
+  const onMoveToColumn = useCallback(async (cardId: string, columnId: string | null, containerOrder: number) => {
+    if (!currentBoardId) return;
+    const patchData: Record<string, unknown> = columnId
+      ? { parentCardId: columnId, containerOrder }
+      : { clearParent: true };
+    cardsApi.patch(currentBoardId, cardId, patchData).catch(() => {});
+    setBoardData(prev => {
+      const b = prev[currentBoardId!];
+      if (!b) return prev;
+      return {
+        ...prev,
+        [currentBoardId!]: {
+          ...b,
+          cards: b.cards.map(c => c.id === cardId
+            ? { ...c, parentCardId: columnId ?? null, containerOrder }
+            : c
+          ),
+        },
+      };
+    });
+  }, [currentBoardId, setBoardData]);
+
   const onAddConnector = useCallback(async (cn: { from: string; to: string; fromSide: string; toSide: string }) => {
     if (!currentBoardId) return;
     try {
@@ -466,10 +450,10 @@ export default function BoardPage() {
       // Already linked — navigate
       await loadBoard(card.linkedBoardId as string, currentProjectId);
     } else {
-      // Create a new board and link it to this card
+      // Create a new board linked to this card, nested under the current board
       try {
         const name = (card.name as string) || 'New board';
-        const b = await boardsApi.create(workspace.id, name, currentProjectId);
+        const b = await boardsApi.create(workspace.id, name, currentProjectId, currentBoardId);
         serverLoadedBoards.current.add(b.id);
         setBoardsByProject(prev => ({
           ...prev,
@@ -489,9 +473,15 @@ export default function BoardPage() {
             },
           };
         });
+        // Build path: ancestors of current board + current board
+        const currentBoardState = boardData[currentBoardId!];
+        const newPath: BoardPathItem[] = [
+          ...(currentBoardState?.path ?? []),
+          { id: currentBoardId!, name: currentBoardState?.name ?? '' },
+        ];
         setBoardData(prev => ({
           ...prev,
-          [b.id]: { cards: [], connections: [], name: b.name },
+          [b.id]: { cards: [], connections: [], name: b.name, parentBoardId: currentBoardId, path: newPath },
         }), { skipHistory: true });
         setViewports(prev => ({ ...prev, [b.id]: { tx: 100, ty: 100, scale: 1 } }));
         setCurrentBoardId(b.id);
@@ -593,6 +583,11 @@ export default function BoardPage() {
     ? [
         { id: workspace?.id ?? '', name: workspace?.name ?? 'Workspace', onClick: () => { setCurrentBoardId(null); } },
         ...(currentProject ? [{ id: currentProject.id, name: `${currentProject.emoji} ${currentProject.name}`, onClick: () => onSelectProject(currentProject) }] : []),
+        ...(board.path ?? []).map(p => ({
+          id: p.id,
+          name: p.name,
+          onClick: () => loadBoard(p.id, currentProjectId ?? undefined),
+        })),
         { id: currentBoardId, name: board.name },
       ]
     : [{ id: '', name: workspace?.name ?? 'Dotty' }];
@@ -605,7 +600,7 @@ export default function BoardPage() {
 
   const sidebarCommon = {
     workspace, projects,
-    currentProjectId, currentBoardId: null as string | null,
+    currentProjectId, currentBoardId,
     boardsByProject,
     onSelectProject, onSelectBoard, onNewBoard, onDeleteBoard, onRenameBoard, onNewProject, onNewSubProject,
     onRenameProject, onDeleteProject,
@@ -628,15 +623,28 @@ export default function BoardPage() {
   ) : null;
 
   if (!currentBoardId || !board) {
+    const selectedProject = findProject(projects, currentProjectId);
     return (
       <div className="app" data-theme={theme || undefined}>
         <Sidebar {...sidebarCommon}/>
         <div className="main welcome-screen">
-          <div className="welcome-logo">D</div>
-          <div className="welcome-title">Select a board to get started</div>
-          <div className="welcome-sub">Choose a project from the sidebar or create a new one with <kbd>+</kbd></div>
+          {selectedProject ? (
+            <>
+              <div className="welcome-logo">{selectedProject.emoji}</div>
+              <div className="welcome-title">{selectedProject.name}</div>
+              <div className="welcome-sub">No boards yet. Create your first board from the sidebar.</div>
+              <button className="welcome-new-board" onClick={() => onNewBoard(selectedProject.id)}>+ New Board</button>
+            </>
+          ) : (
+            <>
+              <div className="welcome-logo">D</div>
+              <div className="welcome-title">Select a board to get started</div>
+              <div className="welcome-sub">Choose a project from the sidebar or create a new one with <kbd>+</kbd></div>
+            </>
+          )}
         </div>
         {settingsModal}
+        <ToastContainer/>
       </div>
     );
   }
@@ -664,7 +672,7 @@ export default function BoardPage() {
           onCardDelete={onCardDelete} onCardDuplicate={id => { onCardDuplicate(id); }}
           onAddCard={onAddCard} onAddConnector={onAddConnector}
           onConnectorDelete={onConnectorDelete} onConnectorUpdate={onConnectorUpdate}
-          onOpenBoard={onOpenBoard}
+          onOpenBoard={onOpenBoard} onMoveToColumn={onMoveToColumn}
           onClearSelection={onClearSelection} onContextMenu={onCanvasContextMenu}
         />
         <Minimap cards={cards} viewport={viewport} onJump={jumpTo}/>
@@ -677,6 +685,7 @@ export default function BoardPage() {
       <ShortcutsPanel open={shortcutsOpen} onClose={() => setShortcutsOpen(false)}/>
       <ShareDialog open={shareOpen} onClose={() => setShareOpen(false)} boardName={board.name} boardId={currentBoardId}/>
       {settingsModal}
+      <ToastContainer/>
     </div>
   );
 }

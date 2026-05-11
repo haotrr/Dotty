@@ -10,8 +10,8 @@ export const boardsApi = {
   listByProject: (wsId: string, projectId: string) =>
     api.get<BoardMeta[]>(`/workspaces/${wsId}/boards?projectId=${projectId}`),
 
-  create: (wsId: string, name: string, projectId?: string) =>
-    api.post<Board>(`/workspaces/${wsId}/boards`, { name, projectId }),
+  create: (wsId: string, name: string, projectId?: string, parentBoardId?: string) =>
+    api.post<Board>(`/workspaces/${wsId}/boards`, { name, projectId, parentBoardId }),
 
   patch: (boardId: string, data: Partial<{ name: string } & Viewport>) =>
     api.patch<void>(`/boards/${boardId}`, {

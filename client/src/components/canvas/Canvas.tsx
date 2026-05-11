@@ -149,6 +149,7 @@ interface CanvasProps {
   onConnectorDelete: (id: string, justSelect?: boolean) => void;
   onConnectorUpdate: (id: string, updates: {label?: string}) => void;
   onOpenBoard?: (cardId: string) => void;
+  onMoveToColumn?: (cardId: string, columnId: string | null, containerOrder: number) => void;
   onClearSelection: () => void;
   onContextMenu?: (e: React.MouseEvent, cardId: string | null) => void;
   autoEditCardId?: string | null;
@@ -158,7 +159,7 @@ export default function Canvas({
   cards, connections, viewport, selectedIds, selectedConnId, lineStyle,
   onViewportChange, onCardUpdate, onCardSelect, onSelectMany,
   onCardDelete, onCardDuplicate, onAddCard, onAddConnector,
-  onConnectorDelete, onConnectorUpdate, onOpenBoard, onClearSelection, onContextMenu,
+  onConnectorDelete, onConnectorUpdate, onOpenBoard, onMoveToColumn, onClearSelection, onContextMenu,
   autoEditCardId,
 }: CanvasProps) {
   const viewportRef = useRef<HTMLDivElement>(null);
@@ -170,6 +171,22 @@ export default function Canvas({
   const [guides, setGuides] = useState<Guide[]>([]);
   const interaction = useRef<Interaction | null>(null);
   const spaceDown = useRef(false);
+
+  // Cards without a parent column are rendered on the canvas
+  const topLevelCards = useMemo(() => cards.filter(c => !c.parentCardId), [cards]);
+
+  // Group child cards by their parent column id
+  const childCardsByColumn = useMemo(() => {
+    const map: Record<string, Card[]> = {};
+    cards.forEach(c => {
+      if (c.parentCardId) {
+        if (!map[c.parentCardId]) map[c.parentCardId] = [];
+        map[c.parentCardId].push(c);
+      }
+    });
+    Object.values(map).forEach(arr => arr.sort((a, b) => (a.containerOrder ?? 0) - (b.containerOrder ?? 0)));
+    return map;
+  }, [cards]);
 
   useEffect(() => {
     const dn = (e: KeyboardEvent) => {
@@ -230,7 +247,7 @@ export default function Canvas({
         const x = Math.min(it.startWX, wx), y = Math.min(it.startWY, wy);
         const w = Math.abs(wx - it.startWX), h = Math.abs(wy - it.startWY);
         setMarquee({ x, y, w, h });
-        const hits = cards.filter(c => c.x+c.w>=x && c.x<=x+w && c.y+c.h>=y && c.y<=y+h).map(c=>c.id);
+        const hits = topLevelCards.filter(c => c.x+c.w>=x && c.x<=x+w && c.y+c.h>=y && c.y<=y+h).map(c=>c.id);
         onSelectMany(hits);
       } else if (it.kind === 'drag') {
         if (!it.committed) setDraggingIds(it.cardIds);
@@ -278,7 +295,28 @@ export default function Canvas({
       if (!it) return;
       if (it.kind === 'pan') setPanning(false);
       if (it.kind === 'marquee') setMarquee(null);
-      if (it.kind === 'drag') { setGuides([]); setDraggingIds([]); }
+      if (it.kind === 'drag') {
+        setGuides([]); setDraggingIds([]);
+        // Detect if any dragged note/todo landed inside a column
+        if (it.committed && onMoveToColumn) {
+          const COLUMN_TYPES = new Set(['note', 'todo']);
+          it.cardIds.forEach(id => {
+            const card = cards.find(c => c.id === id);
+            if (!card || !COLUMN_TYPES.has(card.type)) return;
+            const cx = card.x + card.w / 2, cy = card.y + card.h / 2;
+            const hitCol = cards.find(c =>
+              c.type === 'column' && c.id !== id &&
+              cx >= c.x && cx <= c.x + c.w &&
+              cy >= c.y && cy <= c.y + c.h
+            );
+            if (hitCol) {
+              const siblings = cards.filter(c => c.parentCardId === hitCol.id && c.id !== id);
+              const maxOrder = siblings.reduce((m, c) => Math.max(m, c.containerOrder ?? 0), 0);
+              onMoveToColumn(id, hitCol.id, maxOrder + 1);
+            }
+          });
+        }
+      }
       if (it.kind === 'resize') setGuides([]);
       if (it.kind === 'connector') {
         if (tempConnector?.target) {
@@ -291,7 +329,7 @@ export default function Canvas({
     window.addEventListener('mousemove', onMove);
     window.addEventListener('mouseup', onUp);
     return () => { window.removeEventListener('mousemove', onMove); window.removeEventListener('mouseup', onUp); };
-  }, [viewport, cards, onViewportChange, onCardUpdate, onAddConnector, onSelectMany, tempConnector]);
+  }, [viewport, cards, topLevelCards, onViewportChange, onCardUpdate, onAddConnector, onSelectMany, onMoveToColumn, tempConnector]);
 
   const startDrag = useCallback((cardId: string, e: React.MouseEvent) => {
     const idsToDrag = selectedIds.includes(cardId) && selectedIds.length > 0 ? selectedIds : [cardId];
@@ -391,7 +429,7 @@ export default function Canvas({
           {marquee && <rect className="marquee" x={marquee.x} y={marquee.y} width={marquee.w} height={marquee.h}/>}
         </svg>
 
-        {cards.map(card => (
+        {topLevelCards.map(card => (
           <CardComponent
             key={card.id}
             card={card}
@@ -407,11 +445,15 @@ export default function Canvas({
             onStartConnector={startConnector}
             onOpenBoard={() => onOpenBoard?.(card.id)}
             onContextMenu={e => onContextMenu?.(e, card.id)}
+            childCards={card.type === 'column' ? (childCardsByColumn[card.id] ?? []) : undefined}
+            onUpdateChild={(childId, updates) => onCardUpdate({ [childId]: updates })}
+            onDeleteChild={(childId) => onCardDelete(childId)}
+            onRemoveFromColumn={(childId) => onMoveToColumn?.(childId, null, 0)}
           />
         ))}
       </div>
 
-      {cards.length === 0 && (
+      {topLevelCards.length === 0 && cards.length === 0 && (
         <div className="canvas-empty-hint">
           <div className="canvas-empty-icon">✦</div>
           <div className="canvas-empty-text">Your board is empty</div>

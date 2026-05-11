@@ -21,9 +21,16 @@ export interface Project {
   children: Project[];
 }
 
+export interface BoardPathItem {
+  id: string;
+  name: string;
+}
+
 export interface Board {
   id: string;
   projectId: string | null;
+  parentBoardId?: string | null;
+  path?: BoardPathItem[];
   name: string;
   viewportTx: number;
   viewportTy: number;
@@ -42,6 +49,8 @@ export interface Card {
   h: number;
   sortOrder: number;
   linkedBoardId?: string;
+  parentCardId?: string | null;
+  containerOrder?: number;
   // card_data fields merged at top level
   [key: string]: unknown;
 }

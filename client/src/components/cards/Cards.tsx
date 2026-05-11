@@ -566,16 +566,87 @@ function TodoCard({ card, onUpdate }: { card: Card; onUpdate: (u: Partial<Card>)
   );
 }
 
-function ColumnCard({ card, onUpdate }: { card: Card; onUpdate: (u: Partial<Card>) => void }) {
+function ColumnChildCard({ child, onUpdate, onRemove, onDelete }: {
+  child: Card;
+  onUpdate: (u: Partial<Card>) => void;
+  onRemove: () => void;
+  onDelete: () => void;
+}) {
   return (
-    <div className="card-column card-content" data-color={(card.color as string)||'paper'}>
+    <div className="col-child-card" data-type={child.type}>
+      <div className="col-child-content">
+        {child.type === 'note' && (
+          <>
+            <div className="col-child-title" contentEditable suppressContentEditableWarning
+              onMouseDown={e => e.stopPropagation()}
+              onBlur={e => onUpdate({ title: e.currentTarget.textContent || '' })}
+              onPaste={e => { e.preventDefault(); insertTextAtCursor(e.clipboardData.getData('text/plain')); }}
+            >{(child.title as string) || undefined}</div>
+            <div className="col-child-body" contentEditable suppressContentEditableWarning
+              onMouseDown={e => e.stopPropagation()}
+              onBlur={e => onUpdate({ body: e.currentTarget.textContent || '' })}
+              onPaste={e => { e.preventDefault(); insertTextAtCursor(e.clipboardData.getData('text/plain')); }}
+            >{(child.body as string) || undefined}</div>
+          </>
+        )}
+        {child.type === 'todo' && (
+          <div className="col-child-title">{(child.title as string) || 'To-do'}</div>
+        )}
+      </div>
+      <div className="col-child-actions">
+        <button className="col-child-btn" title="Remove from column" onMouseDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); onRemove(); }}>
+          <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><path d="M9 14l-4-4 4-4"/><path d="M5 10h11a4 4 0 0 1 0 8h-1"/></svg>
+        </button>
+        <button className="col-child-btn danger" title="Delete" onMouseDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); onDelete(); }}>
+          <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function ColumnCard({ card, onUpdate, childCards, onUpdateChild, onDeleteChild, onRemoveFromColumn }: {
+  card: Card;
+  onUpdate: (u: Partial<Card>) => void;
+  childCards?: Card[];
+  onUpdateChild?: (childId: string, u: Partial<Card>) => void;
+  onDeleteChild?: (childId: string) => void;
+  onRemoveFromColumn?: (childId: string) => void;
+}) {
+  const [dropOver, setDropOver] = useState(false);
+  const children = childCards ?? [];
+
+  return (
+    <div
+      className={`card-column card-content ${dropOver ? 'col-drop-active' : ''}`}
+      data-color={(card.color as string) || 'paper'}
+    >
       <div className="col-title" contentEditable suppressContentEditableWarning
-        onMouseDown={e=>e.stopPropagation()}
-        onBlur={e=>onUpdate({title:e.currentTarget.textContent||''})}
-        onPaste={e=>{e.preventDefault();insertTextAtCursor(e.clipboardData.getData('text/plain'));}}
-        onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();(e.currentTarget as HTMLElement).blur();}}}
+        onMouseDown={e => e.stopPropagation()}
+        onBlur={e => onUpdate({ title: e.currentTarget.textContent || '' })}
+        onPaste={e => { e.preventDefault(); insertTextAtCursor(e.clipboardData.getData('text/plain')); }}
+        onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); (e.currentTarget as HTMLElement).blur(); } }}
       >{(card.title as string) || undefined}</div>
       <div className="col-divider"/>
+      <div
+        className="col-children"
+        onDragOver={e => { e.preventDefault(); e.stopPropagation(); setDropOver(true); }}
+        onDragLeave={() => setDropOver(false)}
+        onDrop={e => { e.stopPropagation(); setDropOver(false); }}
+      >
+        {children.map(child => (
+          <ColumnChildCard
+            key={child.id}
+            child={child}
+            onUpdate={u => onUpdateChild?.(child.id, u)}
+            onRemove={() => onRemoveFromColumn?.(child.id)}
+            onDelete={() => onDeleteChild?.(child.id)}
+          />
+        ))}
+        {children.length === 0 && (
+          <div className="col-empty-hint">Drag notes or to-dos here</div>
+        )}
+      </div>
     </div>
   );
 }
@@ -606,7 +677,12 @@ function BoardCard({ card, onOpen, onUpdate }: { card: Card; onOpen?: ()=>void; 
           onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();(e.currentTarget as HTMLElement).blur();}}}
         >{(card.name as string) || undefined}</div>
         {(card.count as number) > 0 && <div className="board-count">{card.count as number} items</div>}
-        <div className="board-open-hint"><Icon name="folderOpen" size={11}/> Open</div>
+        <button
+          className="board-open-hint"
+          onMouseDown={e => e.stopPropagation()}
+          onClick={e => { e.stopPropagation(); onOpen?.(); }}
+          title="Open board"
+        ><Icon name="folderOpen" size={11}/> Open</button>
       </div>
     </div>
   );
@@ -627,6 +703,11 @@ interface CardProps {
   onStartConnector: (id: string, side: string) => void;
   onOpenBoard?: () => void;
   onContextMenu?: (e: React.MouseEvent) => void;
+  // Column container props
+  childCards?: Card[];
+  onUpdateChild?: (childId: string, updates: Partial<Card>) => void;
+  onDeleteChild?: (childId: string) => void;
+  onRemoveFromColumn?: (childId: string) => void;
 }
 
 // Types that need the "editing shield" (text editing on double-click)
@@ -635,6 +716,7 @@ const EDITABLE_TYPES = ['note', 'todo', 'column'];
 export function CardComponent({
   card, selected, dragging, autoEdit, onSelect, onUpdate, onDelete, onDuplicate,
   onStartDrag, onStartResize, onStartConnector, onOpenBoard, onContextMenu,
+  childCards, onUpdateChild, onDeleteChild, onRemoveFromColumn,
 }: CardProps) {
   const cardRef = useRef<HTMLDivElement>(null);
   const autoFit = AUTO_FIT_TYPES.includes(card.type);
@@ -710,7 +792,7 @@ export function CardComponent({
       case 'image':  return <ImageCard card={card} onUpdate={onUpdate}/>;
       case 'link':   return <LinkCard card={card} onUpdate={onUpdate}/>;
       case 'todo':   return <TodoCard card={card} onUpdate={onUpdate}/>;
-      case 'column': return <ColumnCard card={card} onUpdate={onUpdate}/>;
+      case 'column': return <ColumnCard card={card} onUpdate={onUpdate} childCards={childCards} onUpdateChild={onUpdateChild} onDeleteChild={onDeleteChild} onRemoveFromColumn={onRemoveFromColumn}/>;
       case 'board':  return <BoardCard card={card} onOpen={onOpenBoard} onUpdate={onUpdate}/>;
       default: return null;
     }
