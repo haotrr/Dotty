@@ -15,16 +15,18 @@ type BoardHandler struct{ DB *sql.DB }
 
 func cardToResp(c db.Card) model.CardResp {
 	return model.CardResp{
-		ID:            c.ID,
-		BoardID:       c.BoardID,
-		Type:          c.Type,
-		X:             c.X,
-		Y:             c.Y,
-		W:             c.W,
-		H:             c.H,
-		SortOrder:     c.SortOrder,
-		LinkedBoardID: c.LinkedBoardID,
-		Extra:         c.CardData,
+		ID:             c.ID,
+		BoardID:        c.BoardID,
+		Type:           c.Type,
+		X:              c.X,
+		Y:              c.Y,
+		W:              c.W,
+		H:              c.H,
+		SortOrder:      c.SortOrder,
+		LinkedBoardID:  c.LinkedBoardID,
+		ParentCardID:   c.ParentCardID,
+		ContainerOrder: c.ContainerOrder,
+		Extra:          c.CardData,
 	}
 }
 
@@ -98,9 +100,17 @@ func (h *BoardHandler) Get(w http.ResponseWriter, r *http.Request) {
 		connResps[i] = connToResp(c)
 	}
 
+	ancestors, _ := db.GetBoardAncestors(h.DB, boardID)
+	path := make([]model.BoardPathItem, len(ancestors))
+	for i, a := range ancestors {
+		path[i] = model.BoardPathItem{ID: a.ID, Name: a.Name}
+	}
+
 	respond(w, http.StatusOK, model.BoardResp{
 		ID:            board.ID,
 		ProjectID:     board.ProjectID,
+		ParentBoardID: board.ParentBoardID,
+		Path:          path,
 		Name:          board.Name,
 		ViewportTX:    board.ViewportTX,
 		ViewportTY:    board.ViewportTY,
@@ -145,20 +155,21 @@ func (h *BoardHandler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req struct {
-		Name      string  `json:"name" validate:"required"`
-		ProjectID *string `json:"projectId"`
+		Name          string  `json:"name" validate:"required"`
+		ProjectID     *string `json:"projectId"`
+		ParentBoardID *string `json:"parentBoardId"`
 	}
 	if err := decode(r, &req); err != nil {
 		errResp(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	board, err := db.CreateBoard(h.DB, req.ProjectID, req.Name, userID)
+	board, err := db.CreateBoard(h.DB, req.ProjectID, req.ParentBoardID, req.Name, userID)
 	if err != nil {
 		errResp(w, http.StatusInternalServerError, "db error")
 		return
 	}
 	respond(w, http.StatusCreated, model.BoardResp{
-		ID: board.ID, ProjectID: board.ProjectID, Name: board.Name,
+		ID: board.ID, ProjectID: board.ProjectID, ParentBoardID: board.ParentBoardID, Name: board.Name,
 		ViewportTX: board.ViewportTX, ViewportTY: board.ViewportTY, ViewportScale: board.ViewportScale,
 		Cards: []model.CardResp{}, Connections: []model.ConnResp{},
 	})

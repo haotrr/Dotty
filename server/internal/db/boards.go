@@ -2,6 +2,7 @@ package db
 
 import (
 	"database/sql"
+	"errors"
 	"time"
 
 	"github.com/google/uuid"
@@ -10,6 +11,7 @@ import (
 type Board struct {
 	ID            string
 	ProjectID     *string
+	ParentBoardID *string
 	Name          string
 	ViewportTX    float64
 	ViewportTY    float64
@@ -17,31 +19,38 @@ type Board struct {
 	ShareToken    *string
 }
 
-func CreateBoard(db *sql.DB, projectID *string, name, createdBy string) (Board, error) {
+// BoardCrumb is a single step in the ancestor chain (id + name).
+type BoardCrumb struct {
+	ID   string
+	Name string
+}
+
+func CreateBoard(db *sql.DB, projectID *string, parentBoardID *string, name, createdBy string) (Board, error) {
 	b := Board{
 		ID:            uuid.New().String(),
 		ProjectID:     projectID,
+		ParentBoardID: parentBoardID,
 		Name:          name,
 		ViewportScale: 1.0,
 	}
 	now := time.Now().UnixMilli()
 	_, err := db.Exec(
-		`INSERT INTO boards (id, project_id, name, viewport_tx, viewport_ty, viewport_scale, created_by, created_at, updated_at)
-		 VALUES (?,?,?,?,?,?,?,?,?)`,
-		b.ID, projectID, b.Name, b.ViewportTX, b.ViewportTY, b.ViewportScale, createdBy, now, now,
+		`INSERT INTO boards (id, project_id, parent_board_id, name, viewport_tx, viewport_ty, viewport_scale, created_by, created_at, updated_at)
+		 VALUES (?,?,?,?,?,?,?,?,?,?)`,
+		b.ID, projectID, parentBoardID, b.Name, b.ViewportTX, b.ViewportTY, b.ViewportScale, createdBy, now, now,
 	)
 	return b, err
 }
 
-func GetBoardByID(db *sql.DB, id string) (Board, error) {
+func scanBoard(row *sql.Row) (Board, error) {
 	var b Board
-	var pid, tok sql.NullString
-	err := db.QueryRow(
-		`SELECT id, project_id, name, viewport_tx, viewport_ty, viewport_scale, share_token
-		 FROM boards WHERE id = ?`, id,
-	).Scan(&b.ID, &pid, &b.Name, &b.ViewportTX, &b.ViewportTY, &b.ViewportScale, &tok)
+	var pid, pbid, tok sql.NullString
+	err := row.Scan(&b.ID, &pid, &pbid, &b.Name, &b.ViewportTX, &b.ViewportTY, &b.ViewportScale, &tok)
 	if pid.Valid {
 		b.ProjectID = &pid.String
+	}
+	if pbid.Valid {
+		b.ParentBoardID = &pbid.String
 	}
 	if tok.Valid {
 		b.ShareToken = &tok.String
@@ -49,20 +58,56 @@ func GetBoardByID(db *sql.DB, id string) (Board, error) {
 	return b, err
 }
 
+func GetBoardByID(db *sql.DB, id string) (Board, error) {
+	row := db.QueryRow(
+		`SELECT id, project_id, parent_board_id, name, viewport_tx, viewport_ty, viewport_scale, share_token
+		 FROM boards WHERE id = ?`, id,
+	)
+	return scanBoard(row)
+}
+
 func GetBoardByShareToken(db *sql.DB, token string) (Board, error) {
-	var b Board
-	var pid, tok sql.NullString
-	err := db.QueryRow(
-		`SELECT id, project_id, name, viewport_tx, viewport_ty, viewport_scale, share_token
+	row := db.QueryRow(
+		`SELECT id, project_id, parent_board_id, name, viewport_tx, viewport_ty, viewport_scale, share_token
 		 FROM boards WHERE share_token = ?`, token,
-	).Scan(&b.ID, &pid, &b.Name, &b.ViewportTX, &b.ViewportTY, &b.ViewportScale, &tok)
-	if pid.Valid {
-		b.ProjectID = &pid.String
+	)
+	return scanBoard(row)
+}
+
+// GetBoardAncestors returns the chain from root to the direct parent of boardID (exclusive of boardID itself).
+func GetBoardAncestors(db *sql.DB, boardID string) ([]BoardCrumb, error) {
+	var chain []BoardCrumb
+	current := boardID
+	seen := map[string]bool{current: true}
+	for {
+		var parentID sql.NullString
+		var parentName string
+		err := db.QueryRow(
+			`SELECT parent_board_id, name FROM boards WHERE id = ?`, current,
+		).Scan(&parentID, &parentName)
+		if err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				break
+			}
+			return nil, err
+		}
+		if !parentID.Valid {
+			break
+		}
+		pid := parentID.String
+		if seen[pid] {
+			break // guard against cycles
+		}
+		seen[pid] = true
+		var name string
+		err = db.QueryRow(`SELECT name FROM boards WHERE id = ?`, pid).Scan(&name)
+		if err != nil {
+			break
+		}
+		chain = append([]BoardCrumb{{ID: pid, Name: name}}, chain...)
+		current = pid
 	}
-	if tok.Valid {
-		b.ShareToken = &tok.String
-	}
-	return b, err
+	return chain, nil
 }
 
 func SetShareToken(db *sql.DB, boardID string, token *string) error {
@@ -73,7 +118,7 @@ func SetShareToken(db *sql.DB, boardID string, token *string) error {
 
 func GetBoardsByProject(db *sql.DB, projectID string) ([]Board, error) {
 	rows, err := db.Query(
-		`SELECT id, project_id, name, viewport_tx, viewport_ty, viewport_scale
+		`SELECT id, project_id, parent_board_id, name, viewport_tx, viewport_ty, viewport_scale
 		 FROM boards WHERE project_id = ? ORDER BY created_at ASC`, projectID,
 	)
 	if err != nil {
@@ -83,12 +128,15 @@ func GetBoardsByProject(db *sql.DB, projectID string) ([]Board, error) {
 	var out []Board
 	for rows.Next() {
 		var b Board
-		var pid sql.NullString
-		if err := rows.Scan(&b.ID, &pid, &b.Name, &b.ViewportTX, &b.ViewportTY, &b.ViewportScale); err != nil {
+		var pid, pbid sql.NullString
+		if err := rows.Scan(&b.ID, &pid, &pbid, &b.Name, &b.ViewportTX, &b.ViewportTY, &b.ViewportScale); err != nil {
 			return nil, err
 		}
 		if pid.Valid {
 			b.ProjectID = &pid.String
+		}
+		if pbid.Valid {
+			b.ParentBoardID = &pbid.String
 		}
 		out = append(out, b)
 	}

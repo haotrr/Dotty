@@ -27,7 +27,7 @@ func buildProjectTree(projects []db.Project) []model.ProjectResp {
 			Children:    []model.ProjectResp{},
 		}
 	}
-	var roots []model.ProjectResp
+	roots := make([]model.ProjectResp, 0)
 	for _, p := range projects {
 		node := byID[p.ID]
 		if p.ParentID == nil {

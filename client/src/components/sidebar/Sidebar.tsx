@@ -264,14 +264,13 @@ function TreeNode({
   renamingId, onRenameConfirm, onRenameCancel,
   addingSubId, onAddSubConfirm, onAddSubCancel,
 }: TreeNodeProps) {
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useState(false);
   const hasChildren = node.children && node.children.length > 0;
   const isActive = currentProjectId === node.id;
   const isRenaming = renamingId === node.id;
   const isAddingSub = addingSubId === node.id;
   const boards = boardsByProject[node.id] ?? [];
-  const hasBoards = boards.length > 0;
-  const showBoards = isActive && open;
+  const showBoards = open;
 
   const childProps = {
     depth: depth + 1, currentProjectId, currentBoardId, boardsByProject,
@@ -305,17 +304,15 @@ function TreeNode({
         className={`tree-item ${isActive ? 'active' : ''}`}
         style={{ paddingLeft: 6 + depth * 14 }}
         onClick={() => {
-          if (hasChildren || hasBoards) {
-            // First click (not yet active): open. Subsequent click: toggle.
-            if (!isActive) setOpen(true);
-            else setOpen(o => !o);
-          }
+          // First click (not yet open): open. Subsequent click: toggle.
+          if (!open) setOpen(true);
+          else setOpen(o => !o);
           onSelect(node);
         }}
         onContextMenu={e => { e.preventDefault(); onContextMenu(e, node); }}
       >
         <div
-          className={`tree-chevron ${open ? 'open' : ''} ${(!hasChildren && !hasBoards) ? 'invisible' : ''}`}
+          className={`tree-chevron ${open ? 'open' : ''}`}
           onClick={e => { e.stopPropagation(); setOpen(o => !o); }}
         >
           <Icon name="chevron" size={12} strokeWidth={2.5}/>
@@ -328,8 +325,8 @@ function TreeNode({
         })()}
       </div>
 
-      {/* boards under this project when it's selected */}
-      {showBoards && (hasBoards || isActive) && (
+      {/* boards under this project when expanded */}
+      {showBoards && (
         <BoardList
           projectId={node.id}
           boards={boards}

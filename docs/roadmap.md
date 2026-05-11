@@ -146,6 +146,22 @@
 
 ## 中期功能
 
+### ~~P1 · UX/UI 体验改进~~ → 已完成（F001）
+
+- [x] 重新梳理 Project / Board 的信息架构：Project 是目录容器，Board 是可进入的创作空间
+- [x] Sidebar：Project 展开/收起与 Board 列表分离，点击 Project 不再自动进入 Board
+- [x] Project 下支持多 Board，Board 在 Sidebar 显示创建入口
+- [x] Board 支持嵌套：Board 卡片可进入子 Board，面包屑展示完整路径
+- [x] Board 打开行为统一：单击选中，双击或 Open 按钮进入
+- [x] Note / Todo 支持拖入 Column 容器
+- [x] Column 展示子卡片列表，支持拖入、移出、编辑、删除
+- [x] Column 投放区域高亮与空状态提示
+- [x] 补齐空状态：无 Board 时显示项目专属空状态与”+ New Board”按钮
+- [x] Board 加载失败时 Toast 提示
+- [x] DB 迁移：cards 增加 parent_card_id、container_order 字段
+
+详细文档：`docs/features/F001-ux-ui-interaction-model/`
+
 ### P2 · 模板选择器
 
 - [ ] 新建 board 时可选择模板
@@ -243,11 +259,11 @@
 
 ## 技术优化
 
-### P1 · 错误提示与保存状态
+### P1 · 错误提示与保存状态（部分完成，随 F001）
 
-- [ ] 前端 API 失败不再静默吞掉
-- [ ] 增加 toast 或轻量状态提示
-- [ ] 显示保存中、已保存、保存失败
+- [x] 增加 ToastContainer 轻量提示组件
+- [x] Board 加载失败 Toast
+- [ ] 显示保存中、已保存、保存失败（仍待完成）
 - [ ] 上传失败、分享失败、权限失败给出明确反馈
 
 ### P1 · 访问控制收口
@@ -306,14 +322,14 @@
 
 ## 建议实施顺序
 
-1. P1 · 主题云端持久化
-2. P1 · 错误提示与保存状态
-3. P1 · Trash / 最近删除
-4. P1 · 全文搜索
-5. P1 · Workspace 邀请
-6. P1 · Docker 部署
-7. P2 · 模板选择器
-8. P2 · 导出 PNG / PDF
-9. P2 · 自动化测试
-10. P3 · 实时协作与协作光标
-
+1. P1 · UX/UI 体验改进
+2. P1 · 主题云端持久化
+3. P1 · 错误提示与保存状态
+4. P1 · Trash / 最近删除
+5. P1 · 全文搜索
+6. P1 · Workspace 邀请
+7. P1 · Docker 部署
+8. P2 · 模板选择器
+9. P2 · 导出 PNG / PDF
+10. P2 · 自动化测试
+11. P3 · 实时协作与协作光标

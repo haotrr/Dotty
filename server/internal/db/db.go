@@ -2,6 +2,8 @@ package db
 
 import (
 	"database/sql"
+	"strings"
+
 	_ "modernc.org/sqlite"
 )
 
@@ -24,8 +26,33 @@ func Open(path string) (*sql.DB, error) {
 }
 
 func migrate(db *sql.DB) error {
-	_, err := db.Exec(schema)
+	if _, err := db.Exec(schema); err != nil {
+		return err
+	}
+	return migrateV2(db)
+}
+
+// migrateV2 adds columns introduced after the initial schema.
+// Each ALTER TABLE is attempted and the error is ignored if the column already exists.
+func migrateV2(db *sql.DB) error {
+	alterStmts := []string{
+		`ALTER TABLE cards ADD COLUMN parent_card_id TEXT REFERENCES cards(id) ON DELETE SET NULL`,
+		`ALTER TABLE cards ADD COLUMN container_order REAL NOT NULL DEFAULT 0.0`,
+	}
+	for _, stmt := range alterStmts {
+		if _, err := db.Exec(stmt); err != nil {
+			// SQLite returns "duplicate column name" when the column already exists; skip.
+			if !isDuplicateColumn(err) {
+				return err
+			}
+		}
+	}
+	_, err := db.Exec(`CREATE INDEX IF NOT EXISTS idx_cards_parent ON cards(parent_card_id)`)
 	return err
+}
+
+func isDuplicateColumn(err error) bool {
+	return err != nil && (strings.Contains(err.Error(), "duplicate column name") || strings.Contains(err.Error(), "already exists"))
 }
 
 const schema = `
