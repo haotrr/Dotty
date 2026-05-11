@@ -1,0 +1,23 @@
+docs/features/F001-ux-ui-interaction-model/PRD.md
+  s_ecfe9bfe9484a2::t_bd5a61695ae34a 1-108
+docs/features/F001-ux-ui-interaction-model/PLAN.md
+  s_ecfe9bfe9484a2::t_ffbc7609da4560 1-242
+docs/roadmap.md
+  s_ecfe9bfe9484a2::t_2e091eb9eadd7a 149-167,328-338
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.4",
+  "base_commit_sha": "321566a48acd52b67efade75cb739e051b7e7e3a",
+  "prompts": {},
+  "sessions": {
+    "s_ecfe9bfe9484a2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "019e16c2-ee17-76b3-b422-0abd574b1987",
+        "model": "gpt-5.5"
+      },
+      "human_author": "haotrr <qinhao@qimao.com>"
+    }
+  }
+}
